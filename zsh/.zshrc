@@ -136,9 +136,12 @@ if [[ "$OSTYPE" == darwin* ]] && command -v brew >/dev/null 2>&1; then
 fi
 
 
+# Redshift host switching (tunnel or direct)
+[[ -f "$HOME/.zsh/redshift.zsh" ]] && source "$HOME/.zsh/redshift.zsh"
+
 # Some aws vpn functions
 vpn-check() {
-    nc -z -G 3 "$DBT_KEY_REDSHIFT_HOST" 5439 2>/dev/null \
+    nc -z -G 3 "${RED_HOST_DIRECT:-$DBT_KEY_REDSHIFT_HOST}" 5439 2>/dev/null \
     && echo "VPN OK - Redshift reachable" \
     || echo "VPN DOWN - Redshift unreachable"
 }

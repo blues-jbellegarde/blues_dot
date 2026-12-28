@@ -268,3 +268,34 @@ setup-claude: (check-deps "rsync" "uv")
 # Test bootstrap in a clean Linux container
 test-bootstrap distro="ubuntu": (check-deps "podman")
     podman build -f test/Dockerfile.{{ distro }} -t dotfiles-test-{{ distro }} .
+
+# --- Redshift tunnel (macOS, needs Blues AWS access) ---
+
+tunnel_label := "com.blues.redshift-tunnel"
+
+# Install and start the background Redshift tunnel (safe to rerun)
+tunnel-install: (check-deps "stow" "aws" "session-manager-plugin")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ "$(uname)" == "Darwin" ]] || { echo "The Redshift tunnel service is macOS only" >&2; exit 1; }
+    plist="$HOME/Library/LaunchAgents/{{ tunnel_label }}.plist"
+    mkdir -p "$HOME/.local/bin" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+    stow --restow --no-folding redshift-tunnel
+    launchctl bootout "gui/$UID/{{ tunnel_label }}" 2>/dev/null || true
+    # bootout returns before the old service is fully gone
+    for _ in {1..20}; do
+        launchctl print "gui/$UID/{{ tunnel_label }}" >/dev/null 2>&1 || break
+        sleep 0.5
+    done
+    install -m 644 "redshift-tunnel/{{ tunnel_label }}.plist" "$plist"
+    launchctl bootstrap "gui/$UID" "$plist"
+    echo "Tunnel service started. Log: ~/Library/Logs/redshift-tunnel.log"
+
+# Stop and remove the background Redshift tunnel
+tunnel-remove: (check-deps "stow")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    launchctl bootout "gui/$UID/{{ tunnel_label }}" 2>/dev/null || true
+    rm -f "$HOME/Library/LaunchAgents/{{ tunnel_label }}.plist"
+    stow -D redshift-tunnel
+    echo "Tunnel service removed"

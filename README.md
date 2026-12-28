@@ -36,37 +36,40 @@ Each recipe is idempotent and can be run independently.
 
 ## Packages
 
-| Package   | Description                                       | Platform |
-| --------- | ------------------------------------------------- | -------- |
-| zsh       | Shell configuration with Oh My Zsh                | all      |
-| nvim      | Neovim configuration (lazy.nvim)                  | all      |
-| git       | Git configuration + global gitignore              | all      |
-| sqlfluff  | SQL linting (dbt/Redshift)                        | all      |
-| pylint    | Python linting                                    | all      |
-| wezterm   | Terminal emulator                                 | macOS    |
-| aerospace | Window manager                                    | macOS    |
-| claude    | Claude Code config (deployed via rsync, not stow) | all      |
+| Package         | Description                                                     | Platform |
+| --------------- | --------------------------------------------------------------- | -------- |
+| zsh             | Shell configuration with Oh My Zsh                              | all      |
+| nvim            | Neovim configuration (lazy.nvim)                                | all      |
+| git             | Git configuration + global gitignore                            | all      |
+| sqlfluff        | SQL linting (dbt/Redshift)                                      | all      |
+| pylint          | Python linting                                                  | all      |
+| wezterm         | Terminal emulator                                               | macOS    |
+| aerospace       | Window manager                                                  | macOS    |
+| claude          | Claude Code config (deployed via rsync, not stow)               | all      |
+| redshift-tunnel | Background Redshift tunnel over AWS SSM (`just tunnel-install`) | macOS    |
 
 ## Recipes
 
-| Recipe                | Description                              |
-| --------------------- | ---------------------------------------- |
-| `bootstrap`           | Full machine setup                       |
-| `install-packages`    | System packages via OS package manager   |
-| `setup-shell`         | Oh My Zsh + set zsh as default           |
-| `setup-pyenv`         | Install pyenv and pyenv-virtualenv       |
-| `setup-python`        | Latest stable Python + neovim venv       |
-| `upgrade-python`      | Rebuild neovim venv on latest Python     |
-| `setup-nvm`           | nvm + latest LTS Node                    |
-| `setup-uv`            | uv package manager                       |
-| `stow-all`            | Symlink dotfiles (OS-aware)              |
-| `setup-claude`        | Claude Code CLI + config + headless nvim |
-| `claude-deploy`       | Deploy Claude Code config to ~/.claude/  |
-| `claude-pull`         | Pull Claude Code config back to repo     |
-| `claude-nvim-restart` | Restart headless nvim                    |
-| `claude-nvim-stop`    | Stop headless nvim                       |
-| `claude-nvim-status`  | Check headless nvim status               |
-| `test-bootstrap`      | Test bootstrap in a Linux container      |
+| Recipe                | Description                                      |
+| --------------------- | ------------------------------------------------ |
+| `bootstrap`           | Full machine setup                               |
+| `install-packages`    | System packages via OS package manager           |
+| `setup-shell`         | Oh My Zsh + set zsh as default                   |
+| `setup-pyenv`         | Install pyenv and pyenv-virtualenv               |
+| `setup-python`        | Latest stable Python + neovim venv               |
+| `upgrade-python`      | Rebuild neovim venv on latest Python             |
+| `setup-nvm`           | nvm + latest LTS Node                            |
+| `setup-uv`            | uv package manager                               |
+| `stow-all`            | Symlink dotfiles (OS-aware)                      |
+| `setup-claude`        | Claude Code CLI + config + headless nvim         |
+| `claude-deploy`       | Deploy Claude Code config to ~/.claude/          |
+| `claude-pull`         | Pull Claude Code config back to repo             |
+| `claude-nvim-restart` | Restart headless nvim                            |
+| `claude-nvim-stop`    | Stop headless nvim                               |
+| `claude-nvim-status`  | Check headless nvim status                       |
+| `test-bootstrap`      | Test bootstrap in a Linux container              |
+| `tunnel-install`      | Install and start the background Redshift tunnel |
+| `tunnel-remove`       | Stop and remove the Redshift tunnel              |
 
 ## Testing
 
