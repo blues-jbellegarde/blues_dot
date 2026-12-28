@@ -7,8 +7,12 @@
 [[ -n "$RED_HOST" && "$RED_HOST" != localhost ]] && export _RED_CLUSTER_HOST="$RED_HOST"
 
 # Looks for a listener instead of connecting, because every connection goes through to Redshift
+_redshift_listener() {
+    lsof -nP -iTCP:5439 -sTCP:LISTEN -t 2>/dev/null
+}
+
 _redshift_tunnel_open() {
-    lsof -nP -iTCP:5439 -sTCP:LISTEN -t >/dev/null 2>&1
+    [[ -n "$(_redshift_listener)" ]]
 }
 
 _redshift_route() {
@@ -28,13 +32,37 @@ red-check() {
     if nc -z -G 3 "$RED_HOST" 5439 2>/dev/null; then
         echo "Redshift reachable through the $route"
     elif [[ "$route" == tunnel ]]; then
-        echo "Redshift unreachable: the tunnel closed (see ~/Library/Logs/redshift-tunnel.log)"
+        echo "Redshift unreachable: the tunnel closed"
+        echo "Run red-up to reconnect. Log: ~/Library/Logs/redshift-tunnel.log"
         return 1
     else
         echo "Redshift unreachable: the tunnel is closed and the VPN is not connected"
-        echo "Tunnel log: ~/Library/Logs/redshift-tunnel.log"
+        echo "Run red-up to reconnect the tunnel. Log: ~/Library/Logs/redshift-tunnel.log"
         return 1
     fi
+}
+
+# Get the tunnel working again: log in if needed, restart it, wait for it, then check.
+# Restarting cuts off any query that is running through the tunnel.
+red-up() {
+    local service="gui/$UID/com.blues.redshift-tunnel" old new
+    if ! launchctl print "$service" >/dev/null 2>&1; then
+        echo "The tunnel service is not installed. Run: just tunnel-install (from ~/.dotfiles)"
+        return 1
+    fi
+    aws sts get-caller-identity --profile blues-prod >/dev/null 2>&1 \
+        || aws sso login --profile blues-prod || return 1
+    old=$(_redshift_listener)
+    launchctl kickstart -k "$service" >/dev/null || return 1
+    echo "Waiting for the tunnel..."
+    for _ in {1..30}; do
+        new=$(_redshift_listener)
+        # The old session can hold the port for a moment, so wait for a new one
+        [[ -n "$new" && "$new" != "$old" ]] && break
+        sleep 1
+    done
+    _redshift_route
+    red-check
 }
 
 if [[ -n "$_RED_CLUSTER_HOST" ]]; then
