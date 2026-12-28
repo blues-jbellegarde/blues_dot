@@ -1,67 +1,138 @@
 #!/usr/bin/env bash
 # Keep localhost:5439 forwarded to the analytics Redshift cluster through SSM.
+# The port is only left open while Redshift answers, so an open port means a working tunnel.
 # Runs in the background via com.blues.redshift-tunnel.plist (just tunnel-install).
 set -uo pipefail
 
-export AWS_PROFILE="${REDSHIFT_TUNNEL_PROFILE:-blues-prod}"
+export AWS_PROFILE=blues-prod
 export AWS_PAGER=""
-readonly PORT="${REDSHIFT_TUNNEL_PORT:-5439}"
+readonly PORT=5439
+readonly LOG_FILE="$HOME/Library/Logs/redshift-tunnel.log"
+readonly CHECK_SECONDS=30
+readonly MIN_DELAY=5 MAX_DELAY=120
+
+session_pid=""
 
 log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
+
+# Sleep that a signal can interrupt, so stopping the service is immediate
+nap() { sleep "$1" & wait $!; }
+
+trim_log() {
+  local size
+  size=$(stat -f %z "$LOG_FILE" 2>/dev/null || echo 0)
+  if [ "$size" -gt 1000000 ]; then
+    # Rewrite in place, because launchd keeps this file open for appending
+    local recent
+    recent=$(tail -n 500 "$LOG_FILE")
+    printf '%s\n' "$recent" >"$LOG_FILE"
+  fi
+}
 
 notify_login() {
   osascript -e "display notification \"Run: aws sso login --profile ${AWS_PROFILE}\" with title \"Redshift tunnel needs an AWS login\"" >/dev/null 2>&1
 }
 
-# Prints ok, offline or login
-login_state() {
-  local err
-  if err=$(aws sts get-caller-identity 2>&1 >/dev/null); then
+# Turns the error text from an aws command into ok, offline, login or error
+classify() {
+  if [ -z "$1" ]; then
     echo ok
-  elif grep -qiE 'could not connect|connection (was closed|error)|timed? ?out' <<<"$err"; then
+  elif grep -qiE 'could not connect|connection (was closed|error)|timed? ?out' <<<"$1"; then
     echo offline
-  else
+  elif grep -qiE 'expired|error loading sso token|session token not found|sso session' <<<"$1"; then
     echo login
+  else
+    echo error
   fi
 }
 
+# Any running nomad server can relay, so pick at random to avoid retrying a bad one forever
 find_server() {
   aws ec2 describe-instances \
     --filters 'Name=tag:Name,Values=*-nomad-server' 'Name=instance-state-name,Values=running' \
-    --query 'Reservations[0].Instances[0].InstanceId' --output text
+    --query 'Reservations[].Instances[].InstanceId' --output text | tr '\t' '\n' | sort -R | head -n 1
 }
 
-open_tunnel() {
+# Asks Redshift whether it supports SSL. It answers S without needing a login.
+redshift_answers() {
+  (
+    exec 3<>"/dev/tcp/127.0.0.1/${PORT}" || exit 1
+    printf '\000\000\000\010\004\322\026\057' >&3
+    IFS= read -r -t 5 -n 1 reply <&3
+    [ "$reply" = S ]
+  ) 2>/dev/null
+}
+
+close_session() {
+  if [ -n "$session_pid" ]; then
+    # The plugin holds the port, outlives the aws command, and may be hung, so force it to stop
+    pkill -KILL -P "$session_pid" 2>/dev/null
+    kill "$session_pid" 2>/dev/null
+    wait "$session_pid" 2>/dev/null
+    session_pid=""
+  fi
+}
+
+# Runs until the session ends or Redshift fails two checks in a row
+hold_tunnel() {
+  local failures=0
   aws ssm start-session \
     --target "$1" \
     --document-name BLUES-Redshift-Tunnel \
-    --parameters "localPortNumber=${PORT}" </dev/null
+    --parameters "localPortNumber=${PORT}" </dev/null &
+  session_pid=$!
+  nap 10
+  while kill -0 "$session_pid" 2>/dev/null; do
+    if redshift_answers; then
+      failures=0
+      nap "$CHECK_SECONDS"
+    else
+      failures=$((failures + 1))
+      if [ "$failures" -ge 2 ]; then
+        log "Redshift is not answering through the tunnel, closing it"
+        break
+      fi
+      nap 5
+    fi
+  done
+  close_session
 }
 
-previous=""
+trap close_session EXIT
+trap 'exit 0' INT TERM
+
+previous=ok
+delay=$MIN_DELAY
 while true; do
-  state=$(login_state)
+  trim_log
+  aws_error=$(aws sts get-caller-identity 2>&1 >/dev/null)
+  state=$(classify "$aws_error")
   if [ "$state" != ok ]; then
     # Log and notify only when the state changes, not on every retry
     if [ "$state" != "$previous" ]; then
-      log "waiting: $state"
+      log "waiting ($state): $aws_error"
       if [ "$state" = login ]; then notify_login; fi
     fi
     previous="$state"
-    sleep 30
+    nap 30
     continue
   fi
-  previous="$state"
+  previous=ok
 
+  started=$SECONDS
   server=$(find_server)
-  if [[ "$server" != i-* ]]; then
-    log "no running nomad server found, retrying"
-    sleep 30
-    continue
+  if [[ "$server" == i-* ]]; then
+    log "opening tunnel on port ${PORT} through ${server}"
+    hold_tunnel "$server"
+  else
+    log "no running nomad server found"
   fi
 
-  log "opening tunnel on port ${PORT} through ${server}"
-  open_tunnel "$server"
-  log "tunnel closed, reconnecting"
-  sleep 5
+  # Back off while attempts keep failing quickly
+  if [ $((SECONDS - started)) -gt 60 ]; then
+    delay=$MIN_DELAY
+  fi
+  log "tunnel closed, retrying in ${delay}s"
+  nap "$delay"
+  delay=$((delay * 2 > MAX_DELAY ? MAX_DELAY : delay * 2))
 done

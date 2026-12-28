@@ -17,9 +17,13 @@ brew "rsync"
 # Languages
 brew "go"
 
+# AWS (Redshift tunnel)
+brew "awscli"
+
 # Containers
 brew "podman"
 
 # macOS apps
 cask "wezterm"
 cask "nikitabobko/tap/aerospace"
+cask "session-manager-plugin"

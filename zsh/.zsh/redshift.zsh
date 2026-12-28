@@ -10,6 +10,8 @@ _redshift_tunnel_open() {
 
 _redshift_route() {
     [[ -n "$RED_HOST_DIRECT" ]] || return 0
+    # Leave a host that was set by hand alone
+    [[ "$RED_HOST" == localhost || "$RED_HOST" == "$RED_HOST_DIRECT" ]] || return 0
     local host="$RED_HOST_DIRECT"
     _redshift_tunnel_open && host=localhost
     export RED_HOST="$host" DBT_KEY_REDSHIFT_HOST="$host"
