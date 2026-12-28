@@ -273,14 +273,24 @@ test-bootstrap distro="ubuntu": (check-deps "podman")
 
 tunnel_label := "com.blues.redshift-tunnel"
 
+# Remove the tunnel command link, including one made from another checkout, which stow would refuse to touch
+[private]
+_tunnel-unlink:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    link="$HOME/.local/bin/redshift-tunnel"
+    if [[ -L "$link" && "$(readlink "$link")" == */redshift-tunnel/.local/bin/redshift-tunnel ]]; then
+        rm "$link"
+    fi
+
 # Install and start the background Redshift tunnel (safe to rerun)
-tunnel-install: (check-deps "stow" "aws" "session-manager-plugin")
+tunnel-install: (check-deps "stow" "aws" "session-manager-plugin") _tunnel-unlink
     #!/usr/bin/env bash
     set -euo pipefail
     [[ "$(uname)" == "Darwin" ]] || { echo "The Redshift tunnel service is macOS only" >&2; exit 1; }
     plist="$HOME/Library/LaunchAgents/{{ tunnel_label }}.plist"
     mkdir -p "$HOME/.local/bin" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
-    stow --restow --no-folding redshift-tunnel
+    stow --no-folding redshift-tunnel
     launchctl bootout "gui/$UID/{{ tunnel_label }}" 2>/dev/null || true
     # bootout returns before the old service is fully gone
     for _ in {1..20}; do
@@ -292,10 +302,9 @@ tunnel-install: (check-deps "stow" "aws" "session-manager-plugin")
     echo "Tunnel service started. Log: ~/Library/Logs/redshift-tunnel.log"
 
 # Stop and remove the background Redshift tunnel
-tunnel-remove: (check-deps "stow")
+tunnel-remove: _tunnel-unlink
     #!/usr/bin/env bash
     set -euo pipefail
     launchctl bootout "gui/$UID/{{ tunnel_label }}" 2>/dev/null || true
     rm -f "$HOME/Library/LaunchAgents/{{ tunnel_label }}.plist"
-    stow -D redshift-tunnel
     echo "Tunnel service removed"

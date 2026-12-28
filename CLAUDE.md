@@ -10,7 +10,7 @@ This is a dotfiles repository named "blues_dot" designed to centralize and manag
 
 Centralize personal configuration files using GNU Stow for symlink management and version control across machines.
 
-Current status: Fully configured with 7 packages (zsh, nvim, git, wezterm, aerospace, sqlfluff, pylint)
+Current status: Fully configured with 8 packages (zsh, nvim, git, wezterm, aerospace, sqlfluff, pylint, redshift-tunnel). `redshift-tunnel` is installed with `just tunnel-install`, not `stow-all`
 
 ## Development Context
 

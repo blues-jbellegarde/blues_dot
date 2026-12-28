@@ -71,6 +71,15 @@ Each recipe is idempotent and can be run independently.
 | `tunnel-install`      | Install and start the background Redshift tunnel |
 | `tunnel-remove`       | Stop and remove the Redshift tunnel              |
 
+## Redshift tunnel
+
+`just tunnel-install` keeps `localhost:5439` connected to Redshift in the background. It needs:
+
+- A `blues-prod` SSO profile in `~/.aws/config`, logged in with `aws sso login --profile blues-prod`
+- `RED_HOST` exported in `~/.zprofile`, set to the cluster address
+
+`red-status` shows whether the tunnel is open. The log is `~/Library/Logs/redshift-tunnel.log`.
+
 ## Testing
 
 ```bash
