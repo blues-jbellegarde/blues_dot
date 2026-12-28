@@ -141,9 +141,11 @@ fi
 
 # Some aws vpn functions
 vpn-check() {
-    nc -z -G 3 "${RED_HOST_DIRECT:-$DBT_KEY_REDSHIFT_HOST}" 5439 2>/dev/null \
-    && echo "VPN OK - Redshift reachable" \
-    || echo "VPN DOWN - Redshift unreachable"
+    local route="VPN"
+    [[ "$RED_HOST" == localhost ]] && route="tunnel"
+    nc -z -G 3 "$RED_HOST" 5439 2>/dev/null \
+    && echo "Redshift reachable through the $route" \
+    || echo "Redshift unreachable through the $route"
 }
 
 vpn-recover() {
