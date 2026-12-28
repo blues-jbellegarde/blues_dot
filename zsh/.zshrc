@@ -139,16 +139,8 @@ fi
 # Redshift host switching (tunnel or direct)
 [[ -f "$HOME/.zsh/redshift.zsh" ]] && source "$HOME/.zsh/redshift.zsh"
 
-# Some aws vpn functions
-vpn-check() {
-    local route="VPN"
-    [[ "$RED_HOST" == localhost ]] && route="tunnel"
-    nc -z -G 3 "$RED_HOST" 5439 2>/dev/null \
-    && echo "Redshift reachable through the $route" \
-    || echo "Redshift unreachable through the $route"
-}
-
-vpn-recover() {
+# Reset the default route and DNS, for when the VPN or a network change leaves them broken
+net-recover() {
     local gw=$(netstat -nr | grep "default" | grep -v "utun" | awk '{print $2}' | head -1)
     if [ -z "$gw" ]; then
      echo "No non-VPN gateway found. Try: networksetup -getinfo Wi-Fi"

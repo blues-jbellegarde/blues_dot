@@ -20,9 +20,21 @@ _redshift_route() {
     export RED_HOST="$host" DBT_KEY_REDSHIFT_HOST="$host"
 }
 
-red-status() {
-    _redshift_tunnel_open && echo "Tunnel: open" || echo "Tunnel: closed (see ~/Library/Logs/redshift-tunnel.log)"
-    echo "Redshift host: ${RED_HOST:-not set}"
+# Is Redshift reachable, and which way are we going?
+red-check() {
+    [[ -n "$RED_HOST" ]] || { echo "RED_HOST is not set"; return 1; }
+    local route="VPN"
+    [[ "$RED_HOST" == localhost ]] && route="tunnel"
+    if nc -z -G 3 "$RED_HOST" 5439 2>/dev/null; then
+        echo "Redshift reachable through the $route"
+    elif [[ "$route" == tunnel ]]; then
+        echo "Redshift unreachable: the tunnel closed (see ~/Library/Logs/redshift-tunnel.log)"
+        return 1
+    else
+        echo "Redshift unreachable: the tunnel is closed and the VPN is not connected"
+        echo "Tunnel log: ~/Library/Logs/redshift-tunnel.log"
+        return 1
+    fi
 }
 
 if [[ -n "$_RED_CLUSTER_HOST" ]]; then
