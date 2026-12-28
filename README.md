@@ -78,7 +78,7 @@ Each recipe is idempotent and can be run independently.
 - A `blues-prod` SSO profile in `~/.aws/config`, logged in with `aws sso login --profile blues-prod`
 - `RED_HOST` exported in `~/.zprofile`, set to the cluster address
 
-`red-status` shows whether the tunnel is open. The log is `~/Library/Logs/redshift-tunnel.log`.
+`red-check` shows whether Redshift is reachable, and whether through the tunnel or the VPN. `net-recover` resets the default route and DNS if the network itself is broken. The log is `~/Library/Logs/redshift-tunnel.log`.
 
 ## Testing
 
