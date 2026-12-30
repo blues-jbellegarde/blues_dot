@@ -9,6 +9,10 @@ export AWS_PAGER=""
 readonly PORT=5439
 readonly LOG_FILE="$HOME/Library/Logs/redshift-tunnel.log"
 readonly CHECK_SECONDS=30
+readonly RETRY_SECONDS=30
+# Ask for a login only after this many failed checks in a row, because AWS calls often fail around sleep
+readonly LOGIN_FAILURES=5
+readonly POPUP_TEXT="The Redshift tunnel is paused until you log in."
 readonly MIN_DELAY=5 MAX_DELAY=120
 
 session_pid=""
@@ -29,9 +33,20 @@ trim_log() {
   fi
 }
 
-notify_login() {
-  osascript -e "display notification \"Run: aws sso login --profile ${AWS_PROFILE}\" with title \"Redshift tunnel needs an AWS login\"" >/dev/null 2>&1
+# Stays on screen until answered. Run in the background so the tunnel keeps checking meanwhile.
+ask_for_login() {
+  local answer
+  answer=$(osascript \
+    -e 'tell current application to activate' \
+    -e "button returned of (display dialog \"${POPUP_TEXT}\" with title \"AWS login expired\" buttons {\"Not now\", \"Log in\"} default button \"Log in\" with icon caution)" 2>/dev/null)
+  log "login pop-up: ${answer:-closed}"
+  if [ "$answer" = "Log in" ]; then
+    aws sso login >/dev/null || log "login did not finish, run red-up to try again"
+  fi
 }
+
+# Takes the pop-up off the screen, but leaves a login that is already in the browser alone
+close_popup() { pkill -f "osascript.*${POPUP_TEXT}" 2>/dev/null; }
 
 # Turns the error text from an aws command into ok, offline, login or error
 classify() {
@@ -39,6 +54,9 @@ classify() {
     echo ok
   elif grep -qiE 'could not connect|connection (was closed|error)|timed? ?out' <<<"$1"; then
     echo offline
+  elif grep -qi 'signature' <<<"$1"; then
+    # The Mac slept partway through a request. The login itself is fine.
+    echo error
   elif grep -qiE 'expired|error loading sso token|session token not found|sso session' <<<"$1"; then
     echo login
   else
@@ -98,26 +116,46 @@ hold_tunnel() {
   close_session
 }
 
-trap close_session EXIT
+# red-check uses this to explain why the tunnel is closed
+if [ "${1:-}" = login-state ]; then
+  classify "$(aws sts get-caller-identity 2>&1 >/dev/null)"
+  exit
+fi
+
+trap 'close_popup; close_session' EXIT
 trap 'exit 0' INT TERM
 
 previous=ok
+login_failures=0
+asked=no
 delay=$MIN_DELAY
 while true; do
   trim_log
   aws_error=$(aws sts get-caller-identity 2>&1 >/dev/null)
   state=$(classify "$aws_error")
   if [ "$state" != ok ]; then
-    # Log and notify only when the state changes, not on every retry
+    # Log only when the state changes, not on every retry
     if [ "$state" != "$previous" ]; then
       log "waiting ($state): $aws_error"
-      if [ "$state" = login ]; then notify_login; fi
     fi
     previous="$state"
-    nap 30
+    if [ "$state" = login ]; then
+      login_failures=$((login_failures + 1))
+    else
+      login_failures=0
+    fi
+    # Ask once, then not again until a login has worked
+    if [ "$login_failures" -ge "$LOGIN_FAILURES" ] && [ "$asked" = no ]; then
+      asked=yes
+      ask_for_login &
+    fi
+    nap "$RETRY_SECONDS"
     continue
   fi
   previous=ok
+  login_failures=0
+  asked=no
+  close_popup
 
   started=$SECONDS
   server=$(find_server)

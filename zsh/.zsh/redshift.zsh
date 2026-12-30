@@ -24,6 +24,17 @@ _redshift_route() {
     export RED_HOST="$host" DBT_KEY_REDSHIFT_HOST="$host"
 }
 
+# Why the tunnel is closed, and what to do about it
+_redshift_tunnel_help() {
+    local state
+    state=$(~/.local/bin/redshift-tunnel login-state 2>/dev/null)
+    case "$state" in
+        login) echo "Your AWS login has expired. Run red-up to log in and reconnect the tunnel." ;;
+        offline) echo "AWS is unreachable too, so check your network. The tunnel reconnects by itself." ;;
+        *) echo "Run red-up to reconnect the tunnel. Log: ~/Library/Logs/redshift-tunnel.log" ;;
+    esac
+}
+
 # Is Redshift reachable, and which way are we going?
 red-check() {
     [[ -n "$RED_HOST" ]] || { echo "RED_HOST is not set"; return 1; }
@@ -33,11 +44,11 @@ red-check() {
         echo "Redshift reachable through the $route"
     elif [[ "$route" == tunnel ]]; then
         echo "Redshift unreachable: the tunnel closed"
-        echo "Run red-up to reconnect. Log: ~/Library/Logs/redshift-tunnel.log"
+        _redshift_tunnel_help
         return 1
     else
         echo "Redshift unreachable: the tunnel is closed and the VPN is not connected"
-        echo "Run red-up to reconnect the tunnel. Log: ~/Library/Logs/redshift-tunnel.log"
+        _redshift_tunnel_help
         return 1
     fi
 }
