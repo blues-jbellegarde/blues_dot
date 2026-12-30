@@ -78,9 +78,9 @@ Each recipe is idempotent and can be run independently.
 - A `blues-prod` SSO profile in `~/.aws/config`, logged in with `aws sso login --profile blues-prod`
 - `RED_HOST` exported in `~/.zprofile`, set to the cluster address
 
-`red-check` shows whether Redshift is reachable, and whether through the tunnel or the VPN. If your AWS login has expired, it says so. `red-up` logs in if needed and restarts the tunnel. `net-recover` resets the default route and DNS if the network itself is broken. The log is `~/Library/Logs/redshift-tunnel.log`.
+`red-check` shows whether Redshift is reachable, and whether through the tunnel or the VPN. If Redshift is unreachable because your AWS login expired, it says so. `red-up` logs in if needed and restarts the tunnel. `net-recover` resets the default route and DNS if the network itself is broken. The log is `~/Library/Logs/redshift-tunnel.log`.
 
-When the AWS login expires, a pop-up asks you to log in. **Log in** opens the browser and the tunnel reconnects afterwards. **Not now** closes it until the next expiry.
+When the AWS login expires, a pop-up asks you to log in. **Log in** opens the browser and the tunnel reconnects afterwards. If the login does not finish, it asks again. **Not now** closes it until the next expiry.
 
 ## Testing
 

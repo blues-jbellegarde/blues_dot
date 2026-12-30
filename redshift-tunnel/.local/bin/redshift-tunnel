@@ -7,6 +7,7 @@ set -uo pipefail
 export AWS_PROFILE=blues-prod
 export AWS_PAGER=""
 readonly PORT=5439
+readonly LOGIN_HOST=oidc.us-east-1.amazonaws.com
 readonly LOG_FILE="$HOME/Library/Logs/redshift-tunnel.log"
 readonly CHECK_SECONDS=30
 readonly RETRY_SECONDS=30
@@ -34,15 +35,21 @@ trim_log() {
 }
 
 # Stays on screen until answered. Run in the background so the tunnel keeps checking meanwhile.
+# Fails if the login did not finish, so the main loop can ask again. "Not now" counts as an answer.
+# There is no default button, so pressing Return while typing cannot start a login.
 ask_for_login() {
   local answer
   answer=$(osascript \
-    -e 'tell current application to activate' \
-    -e "button returned of (display dialog \"${POPUP_TEXT}\" with title \"AWS login expired\" buttons {\"Not now\", \"Log in\"} default button \"Log in\" with icon caution)" 2>/dev/null)
+    -e "button returned of (display dialog \"${POPUP_TEXT}\" with title \"AWS login expired\" buttons {\"Not now\", \"Log in\"} with icon caution)" 2>/dev/null)
   log "login pop-up: ${answer:-closed}"
-  if [ "$answer" = "Log in" ]; then
-    aws sso login >/dev/null || log "login did not finish, run red-up to try again"
-  fi
+  case "$answer" in
+    "Not now") return 0 ;;
+    "Log in")
+      aws sso login >/dev/null && return 0
+      log "login did not finish"
+      ;;
+  esac
+  return 1
 }
 
 # Takes the pop-up off the screen, but leaves a login that is already in the browser alone
@@ -61,6 +68,17 @@ classify() {
     echo login
   else
     echo error
+  fi
+}
+
+# Sets state and aws_error. Short timeouts, because callers retry or are waiting for an answer.
+check_aws() {
+  aws_error=$(AWS_MAX_ATTEMPTS=1 aws sts get-caller-identity \
+    --cli-connect-timeout 5 --cli-read-timeout 10 2>&1 >/dev/null)
+  state=$(classify "$aws_error")
+  # Without a network, aws also reports a login it could not renew as expired
+  if [ "$state" = login ] && ! nc -z -G 3 "$LOGIN_HOST" 443 2>/dev/null; then
+    state=offline
   fi
 }
 
@@ -118,7 +136,8 @@ hold_tunnel() {
 
 # red-check uses this to explain why the tunnel is closed
 if [ "${1:-}" = login-state ]; then
-  classify "$(aws sts get-caller-identity 2>&1 >/dev/null)"
+  check_aws
+  echo "$state"
   exit
 fi
 
@@ -128,11 +147,11 @@ trap 'exit 0' INT TERM
 previous=ok
 login_failures=0
 asked=no
+popup_pid=""
 delay=$MIN_DELAY
 while true; do
   trim_log
-  aws_error=$(aws sts get-caller-identity 2>&1 >/dev/null)
-  state=$(classify "$aws_error")
+  check_aws
   if [ "$state" != ok ]; then
     # Log only when the state changes, not on every retry
     if [ "$state" != "$previous" ]; then
@@ -144,10 +163,15 @@ while true; do
     else
       login_failures=0
     fi
-    # Ask once, then not again until a login has worked
+    # Ask once per expiry, and again only if the login was started but did not finish
+    if [ -n "$popup_pid" ] && ! kill -0 "$popup_pid" 2>/dev/null; then
+      wait "$popup_pid" || asked=no
+      popup_pid=""
+    fi
     if [ "$login_failures" -ge "$LOGIN_FAILURES" ] && [ "$asked" = no ]; then
       asked=yes
       ask_for_login &
+      popup_pid=$!
     fi
     nap "$RETRY_SECONDS"
     continue
@@ -155,6 +179,7 @@ while true; do
   previous=ok
   login_failures=0
   asked=no
+  popup_pid=""
   close_popup
 
   started=$SECONDS
